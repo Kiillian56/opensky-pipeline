@@ -42,6 +42,8 @@ PROVENANCES = {
     "LSGG": "Genève", "LTFM": "Istanbul",
 }
 
+JOURS_SEMAINE = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"]
+
 
 def nombre(valeur: float) -> str:
     """1234.5 -> '1 234' (espace insécable entre les milliers)."""
@@ -120,6 +122,16 @@ def afficher_direct() -> None:
     avions["compagnie"] = avions["indicatif"].str[:3].map(nom_compagnie)
     avions["etat"] = avions["au_sol"].map({True: "au sol", False: "en vol"})
     avions["vitesse_kmh"] = (avions["vitesse_ms"] * 3.6).round()
+
+    choix = st.multiselect(
+        "Filtrer la carte et la liste par compagnie",
+        sorted(avions["compagnie"].unique()),
+        placeholder="Toutes les compagnies",
+        key="filtre_compagnies",
+    )
+    if choix:
+        avions = avions[avions["compagnie"].isin(choix)]
+        st.caption(f"{len(avions)} avions affichés sur {len(positions)}.")
 
     gauche, droite = st.columns([3, 2], gap="large")
     with gauche:
@@ -224,8 +236,11 @@ def afficher_historique() -> None:
         return
 
     vols = lire(
-        """SELECT left(indicatif, 3) AS compagnie,
+        """SELECT indicatif,
+                  left(indicatif, 3) AS compagnie,
                   depart,
+                  premier_contact,
+                  dernier_contact,
                   (dernier_contact AT TIME ZONE 'UTC')::date AS jour,
                   extract(hour FROM dernier_contact AT TIME ZONE 'Europe/Paris')::int AS heure,
                   extract(epoch FROM dernier_contact - premier_contact)::float / 60 AS duree_min
@@ -296,6 +311,60 @@ def afficher_historique() -> None:
             tooltip=[alt.Tooltip("heure:O", title="Heure"), "Vols par jour"],
         )
         .properties(height=220)
+    )
+
+    afficher_semaine(vols, periode)
+    afficher_qualite(vols, aeroport, periode)
+
+
+def afficher_semaine(vols: pd.DataFrame, periode: tuple) -> None:
+    st.subheader("Quels jours de la semaine sont les plus chargés ?")
+    st.caption("Moyenne des arrivées pour chaque jour de la semaine sur la période")
+    # On divise par le nombre de lundis, de mardis... de la période, pas par 7.
+    jours = pd.date_range(periode[0], periode[1]).dayofweek.value_counts()
+    par_jour = pd.to_datetime(vols["jour"]).dt.dayofweek.value_counts()
+    semaine = (par_jour / jours).reindex(range(7), fill_value=0).round()
+    semaine = pd.DataFrame({"Jour": JOURS_SEMAINE, "Vols": semaine.to_numpy()})
+    st.altair_chart(
+        alt.Chart(semaine)
+        .mark_bar(color=BLEU, cornerRadiusEnd=4)
+        .encode(
+            x=alt.X("Jour:N", sort=JOURS_SEMAINE, title=None, axis=alt.Axis(labelAngle=0)),
+            y=alt.Y("Vols:Q", title="Vols par jour"),
+            tooltip=["Jour", "Vols"],
+        )
+        .properties(height=220)
+    )
+
+
+def afficher_qualite(vols: pd.DataFrame, aeroport: str, periode: tuple) -> None:
+    st.subheader("Qualité des données")
+    # La raison contient parfois une valeur (ex. la durée) : on ne garde que le début.
+    rejets = lire(
+        """SELECT split_part(raison, ' :', 1) AS raison, count(*) AS lignes
+           FROM rejets WHERE fichier LIKE %(prefixe)s
+           GROUP BY 1 ORDER BY 2 DESC""",
+        {"prefixe": f"{aeroport}/%"},
+    )
+    nb_rejets = int(rejets["lignes"].sum()) if not rejets.empty else 0
+    tuiles = st.columns(3)
+    tuiles[0].metric("Lignes rejetées au chargement", nombre(nb_rejets))
+    tuiles[1].metric("Provenance inconnue", nombre(vols["depart"].isna().sum()))
+    tuiles[2].metric("Provenance connue", f"{vols['depart'].notna().mean() * 100:.0f} %")
+    if nb_rejets:
+        st.caption("Rejets de la couche brute pour cet aéroport, toutes dates confondues")
+        st.dataframe(
+            rejets, hide_index=True,
+            column_config={"raison": "Raison", "lignes": "Lignes"},
+        )
+
+    export = vols[["indicatif", "depart", "premier_contact", "dernier_contact"]]
+    st.download_button(
+        "Télécharger les vols de la période (CSV)",
+        export.to_csv(index=False).encode("utf-8"),
+        file_name=f"vols_{aeroport}_{periode[0]}_{periode[1]}.csv",
+        mime="text/csv",
+        icon=":material/download:",
     )
 
 
