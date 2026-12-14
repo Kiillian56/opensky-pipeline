@@ -210,7 +210,6 @@ tout. On s'arrête à l'avant-veille pour ne prendre que des jours complets.
 
 ## Utilisation de l'IA
 
-Claude Code (Anthropic) a été utilisé pour comparer les API, écrire le code du pipeline et du
-tableau de bord, le tester (relectures, pannes, messages invalides) et rédiger ce README.
-
-À COMPLÉTER : parties modifiées ou écrites par les membres eux-mêmes.
+Claude Code (Anthropic) a écrit la première version du code et de ce README. Il a aussi servi
+à comparer les API et à tester le pipeline : pannes, messages invalides, doublons. Les tests
+faits par les membres et leurs modifications sont indiqués dans la répartition du travail.
