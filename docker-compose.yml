@@ -1,0 +1,142 @@
+# Lancement : docker compose up --build     Arrêt : docker compose down
+# Remise à zéro des données : docker compose down -v
+name: opensky-pipeline
+
+x-app: &app
+  build: .
+  image: opensky-pipeline-app
+  restart: on-failure   # relancé après une erreur, pas après une fin normale
+  environment: &app-env
+    KAFKA_SERVEURS: kafka:9092
+    REDIS_HOTE: redis
+    # Variables lues directement par psycopg (libpq)
+    PGHOST: postgres
+    PGUSER: ${POSTGRES_USER:-opensky}
+    PGPASSWORD: ${POSTGRES_PASSWORD:?Copier .env.example vers .env}
+    PGDATABASE: ${POSTGRES_DB:-opensky}
+
+x-opensky-env: &opensky-env
+  OPENSKY_CLIENT_ID: ${OPENSKY_CLIENT_ID:-}
+  OPENSKY_CLIENT_SECRET: ${OPENSKY_CLIENT_SECRET:-}
+
+services:
+  kafka:
+    image: apache/kafka:4.3.2
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      # Un seul broker : pas de réplication possible
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  kafka-init:
+    image: apache/kafka:4.3.2
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        creer() {
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 \
+            --create --if-not-exists --topic "$$1" --partitions "$$2"
+        }
+        creer positions 3
+        creer positions_rejets 1
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-opensky}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copier .env.example vers .env}
+      POSTGRES_DB: ${POSTGRES_DB:-opensky}
+    ports:
+      - "127.0.0.1:5433:5432"   # 5433 pour ne pas gêner le PostgreSQL des TP
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    healthcheck:
+      test: pg_isready -h localhost -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Pas de volume : le contenu est recalculé depuis PostgreSQL.
+  redis:
+    image: redis:7.4
+    command: redis-server --save ""
+    healthcheck:
+      test: redis-cli ping
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  producteur:
+    <<: *app
+    command: python -m pipeline.producteur ${PRODUCTEUR_OPTIONS:-}
+    environment:
+      <<: [*app-env, *opensky-env]
+      INTERVALLE_S: ${INTERVALLE_S:-300}
+    volumes:
+      - ./data/simulation:/app/data/simulation:ro
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+
+  consommateur:
+    <<: *app
+    command: python -m pipeline.consommateur
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # S'exécute une fois à chaque démarrage, puis s'arrête.
+  # Relance à la main : docker compose run --rm historique
+  historique:
+    <<: *app
+    command: python -m pipeline.historique
+    restart: "no"
+    environment:
+      <<: [*app-env, *opensky-env]
+    volumes:
+      - ./data/brut:/app/data/brut
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  tableau-de-bord:
+    <<: *app
+    command: >
+      streamlit run pipeline/tableau_de_bord.py
+      --server.headless=true --server.address=0.0.0.0 --browser.gatherUsageStats=false
+    ports:
+      - "127.0.0.1:8501:8501"   # http://localhost:8501
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  kafka-data:
+  postgres-data:

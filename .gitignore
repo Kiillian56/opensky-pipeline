@@ -1,0 +1,13 @@
+# Secrets
+.env
+credentials.json
+
+# Python
+__pycache__/
+.venv/
+
+# Sujet du projet
+*.pdf
+
+# Tests
+.pytest_cache/
