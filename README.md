@@ -232,3 +232,5 @@ Claude Code (Anthropic) a écrit la première version du code et de ce README. I
 à comparer les API et à tester le pipeline : pannes, messages invalides, doublons. Une IA a
 aussi aidé à écrire les ajouts au tableau de bord et les tests automatiques. Les tests faits
 par les membres et leurs modifications sont indiqués dans la répartition du travail.
+
+Toan Truong a relu le code généré.
