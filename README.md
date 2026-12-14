@@ -229,5 +229,6 @@ Le dossier `tests/` contient 93 tests pytest, lancés avec la commande ci-dessus
 ## Utilisation de l'IA
 
 Claude Code (Anthropic) a écrit la première version du code et de ce README. Il a aussi servi
-à comparer les API et à tester le pipeline : pannes, messages invalides, doublons. Les tests
-faits par les membres et leurs modifications sont indiqués dans la répartition du travail.
+à comparer les API et à tester le pipeline : pannes, messages invalides, doublons. Une IA a
+aussi aidé à écrire les ajouts au tableau de bord et les tests automatiques. Les tests faits
+par les membres et leurs modifications sont indiqués dans la répartition du travail.
