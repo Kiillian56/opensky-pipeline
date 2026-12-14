@@ -44,6 +44,7 @@ Commandes utiles :
 | Voir les rejets du flux | `docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic positions_rejets --from-beginning --timeout-ms 5000` |
 | Voir les rejets de l'historique | `docker compose exec postgres psql -U opensky -c "SELECT fichier, ligne, raison FROM rejets LIMIT 10"` |
 | Arrêter | `docker compose down` (ajouter `-v` pour effacer les données) |
+| Lancer les tests | `docker compose run --rm --no-deps -v ./tests:/app/tests:ro -v ./data:/app/data:ro historique python -m pytest -p no:cacheprovider tests` |
 
 ## Cadrage
 
@@ -186,6 +187,17 @@ mêmes messages :
 jour du dernier vol présent dans PostgreSQL, et chaque fichier est chargé en entier ou pas du
 tout. On s'arrête à l'avant-veille pour ne prendre que des jours complets.
 
+### Tests
+
+Le dossier `tests/` contient 93 tests pytest, lancés avec la commande ci-dessus :
+
+- `test_validation.py` : règles de nettoyage et de rejet des vols et des positions ;
+- `test_traitements.py` : conversion des relevés de l'API, faux messages de la simulation,
+  calcul des indicateurs Redis ;
+- `test_donnees.py` : la couche brute couvre 30 jours par aéroport, ne contient que des vols
+  commerciaux et se charge presque entièrement. Les relevés de simulation contiennent deux
+  altitudes aberrantes (plus de 25 km), qui partent bien dans le topic de rejets.
+
 ### Limites connues
 
 - La couverture dépend des récepteurs : certains avions au sol ou à basse altitude manquent.
@@ -206,7 +218,14 @@ tout. On s'arrête à l'avant-veille pour ne prendre que des jours complets.
 **Killian Lamour**
 
 - Choix de l'API avec Toan, création et gestion du dépôt GitHub.
-- À COMPLÉTER : tests faits, commits, fichiers relus.
+- Tableau de bord : filtre par compagnie dans la vue directe ; moyenne par jour de la
+  semaine, section « Qualité des données » (rejets du lot, provenances inconnues) et export
+  CSV dans l'historique.
+- Tests automatiques du dossier `tests/`.
+- Tests manuels : lancement complet avec Docker en mode simulation, vérification des deux
+  pages du tableau de bord (filtre, jours de la semaine, qualité des données, export CSV),
+  exécution des 93 tests pytest, lecture du topic de rejets, redémarrage du consommateur
+  sans doublon dans PostgreSQL.
 
 ## Utilisation de l'IA
 
