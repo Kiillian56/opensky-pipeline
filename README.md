@@ -213,7 +213,6 @@ Le dossier `tests/` contient 93 tests pytest, lancés avec la commande ci-dessus
 - Tests manuels : message invalide, rechargement de l'historique sans doublon, panne et
   reprise de PostgreSQL, les deux pages du tableau de bord.
 - Ajout de noms de compagnies dans le tableau de bord.
-- À COMPLÉTER : fichiers relus.
 
 **Killian Lamour**
 
